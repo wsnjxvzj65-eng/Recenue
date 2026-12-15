@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Учёт выручки</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+/* Цвета берутся из темы Telegram, поэтому приложение само подстраивается под светлую и тёмную тему */
+:root{
+  --bg:var(--tg-theme-bg-color,#fff);
+  --panel:var(--tg-theme-secondary-bg-color,#f1f2f6);
+  --tx:var(--tg-theme-text-color,#14161a);
+  --hint:var(--tg-theme-hint-color,#80858f);
+  --ac:var(--tg-theme-button-color,#2f7cf6);
+  --act:var(--tg-theme-button-text-color,#fff);
+  --cash:#1f9d68;   /* наличные */
+  --card:#7c5cf0;   /* безналичные */
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
+  padding:12px 14px calc(24px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+.tabs{display:flex;background:var(--panel);border-radius:12px;padding:3px;margin-bottom:16px}
+.tabs button{flex:1;border:0;background:none;padding:9px;border-radius:10px;color:var(--hint);font-weight:600}
+.tabs button.on{background:var(--bg);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+[hidden]{display:none!important}
+.daterow{display:flex;gap:8px;margin-bottom:14px}
+.date{flex:1;position:relative;background:var(--panel);border-radius:12px;padding:12px 14px}
+.date small{display:block;color:var(--hint);font-size:13px}
+.date input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+.chip{border:0;background:var(--panel);border-radius:12px;padding:0 14px;color:var(--ac);font-weight:600}
+.field{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);
+  border-radius:12px;padding:6px 14px;margin-bottom:10px;border-left:4px solid var(--cash)}
+.field.n{border-left-color:var(--card)}
+.field span{white-space:nowrap}
+.field input{flex:1;min-width:0;text-align:right;border:0;background:none;font-size:22px;font-weight:600;padding:8px 0;outline:none}
+.total{display:flex;justify-content:space-between;padding:6px 4px 14px;color:var(--hint)}
+.total b{color:var(--tx);font-size:18px}
+.btn{width:100%;border:0;border-radius:12px;padding:14px;background:var(--ac);color:var(--act);font-weight:600;margin-bottom:10px}
+.btn.ghost{background:var(--panel);color:#d4443b}
+.chips{display:flex;gap:8px;margin-bottom:14px}
+.chips button{flex:1;border:0;border-radius:10px;padding:9px;background:var(--panel);color:var(--hint);font-weight:600}
+.chips button.on{background:var(--ac);color:var(--act)}
+.hero{padding:6px 2px 14px}
+.hero small{color:var(--hint)}
+.hero div{font-size:34px;font-weight:700;letter-spacing:-.5px}
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--panel);margin-bottom:10px}
+.bar i{display:block;height:100%}
+.legend{display:flex;justify-content:space-between;margin-bottom:16px}
+.legend b{display:block;font-size:18px}
+.legend small{color:var(--hint)}
+.legend .l:before,.legend .r:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.legend .l:before{background:var(--cash)}.legend .r:before{background:var(--card)}
+.legend .r{text-align:right}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+.stats div{background:var(--panel);border-radius:12px;padding:12px 14px}
+.stats small{color:var(--hint);display:block}
+.stats b{font-size:18px}
+h3{font-size:15px;color:var(--hint);font-weight:600;margin-bottom:6px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:11px 2px;border-bottom:1px solid var(--panel);cursor:pointer}
+.row small{color:var(--hint);display:block}
+.empty{color:var(--hint);text-align:center;padding:28px 10px}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#222;color:#fff;
+  padding:10px 16px;border-radius:20px;opacity:0;transition:.25s;pointer-events:none;font-size:14px;max-width:90%}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div class="tabs"><button id="t1" class="on">Ввод</button><button id="t2">Отчёт</button></div>
+
+<main id="inp">
+  <div class="daterow">
+    <label class="date"><small>Дата</small><span id="dl"></span><input type="date" id="d"></label>
+    <button class="chip" id="td">Сегодня</button>
+  </div>
+  <div class="field"><span>Наличные</span><input id="c" type="number" inputmode="decimal" placeholder="0"></div>
+  <div class="field n"><span>Безналичные</span><input id="n" type="number" inputmode="decimal" placeholder="0"></div>
+  <div class="total"><span>Итого за день</span><b id="s">0 ₽</b></div>
+  <button class="btn" id="save">Сохранить</button>
+  <button class="btn ghost" id="del" hidden>Удалить запись</button>
+</main>
+
+<main id="rep" hidden>
+  <div class="chips"><button data-p="week" class="on">Неделя</button><button data-p="month">Месяц</button><button data-p="all">Всё время</button></div>
+  <div id="rbody"></div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+/* ---------- Telegram и хранилище ----------
+   Данные лежат в облачном хранилище Telegram (CloudStorage): оно личное для каждого
+   пользователя, поэтому посторонние твои записи не увидят. Вне Telegram (в обычном
+   браузере) приложение работает на localStorage для проверки. */
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const cloud = !!(tg && tg.initData && tg.CloudStorage);
+const ls = { get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},
+             set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},
+             del:k=>{try{localStorage.removeItem(k)}catch(e){}},
+             keys:()=>{try{return Object.keys(localStorage)}catch(e){return []}} };
+const store = {
+  keys: ()=> cloud ? new Promise((ok,no)=>tg.CloudStorage.getKeys((e,v)=>e?no(e):ok(v))) : Promise.resolve(ls.keys()),
+  get:  ks=> cloud ? new Promise((ok,no)=>tg.CloudStorage.getItems(ks,(e,v)=>e?no(e):ok(v)))
+                   : Promise.resolve(Object.fromEntries(ks.map(k=>[k,ls.get(k)]))),
+  set:  (k,v)=> cloud ? new Promise((ok,no)=>tg.CloudStorage.setItem(k,v,e=>e?no(e):ok())) : Promise.resolve(ls.set(k,v)),
+  del:  k=> cloud ? new Promise((ok,no)=>tg.CloudStorage.removeItem(k,e=>e?no(e):ok())) : Promise.resolve(ls.del(k))
+};
+
+/* ---------- данные ----------
+   data = { "2026-12-15": {c: наличные, n: безналичные}, ... }
+   В хранилище записи делятся по месяцам: ключ "m:2026-12" */
+const data = {};
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today = () => iso(new Date());
+const money = x => (Math.round(x*100)/100).toLocaleString('ru-RU') + ' ₽';
+const nice = (d,full) => new Date(d+'T12:00').toLocaleDateString('ru-RU',
+  full ? {weekday:'short',day:'numeric',month:'long',year:'numeric'} : {weekday:'short',day:'numeric',month:'short'});
+
+async function load(){
+  try{
+    const keys = (await store.keys()).filter(k=>k.startsWith('m:'));
+    if(!keys.length) return;
+    const vals = await store.get(keys);
+    keys.forEach(k=>{
+      try{ const m = JSON.parse(vals[k]||'{}');
+        for(const day in m) data[k.slice(2)+'-'+day] = {c:m[day][0], n:m[day][1]};
+      }catch(e){}
+    });
+  }catch(e){ toast('Не удалось загрузить данные'); }
+}
+async function persist(date){
+  const ym = date.slice(0,7), m = {};
+  for(const d in data) if(d.slice(0,7)===ym) m[d.slice(8)] = [data[d].c, data[d].n];
+  if(Object.keys(m).length) await store.set('m:'+ym, JSON.stringify(m)); else await store.del('m:'+ym);
+}
+
+/* ---------- экран «Ввод» ---------- */
+const $ = id => document.getElementById(id);
+let date = today(), period = 'week', delArmed = false;
+
+function fillForm(){
+  const e = data[date];
+  $('d').value = date;
+  $('dl').textContent = (date===today() ? 'Сегодня, ' : '') + nice(date, true);
+  $('c').value = e ? e.c : '';
+  $('n').value = e ? e.n : '';
+  $('save').textContent = e ? 'Обновить запись' : 'Сохранить';
+  $('del').hidden = !e;
+  $('del').textContent = 'Удалить запись'; delArmed = false;
+  sum();
+}
+function sum(){ $('s').textContent = money((+$('c').value||0) + (+$('n').value||0)); }
+function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1800); }
+
+$('d').onchange = e => { if(e.target.value){ date = e.target.value; fillForm(); } };
+$('td').onclick = () => { date = today(); fillForm(); };
+$('c').oninput = $('n').oninput = sum;
+
+$('save').onclick = async () => {
+  const c = $('c').value, n = $('n').value;
+  if(c==='' && n===''){ toast('Введите сумму наличными или безналом'); return; }
+  if((+c||0)<0 || (+n||0)<0){ toast('Сумма не может быть отрицательной'); return; }
+  data[date] = {c:+c||0, n:+n||0};
+  try{ await persist(date); toast('Сохранено'); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success'); }
+  catch(e){ toast('Не удалось сохранить, попробуйте ещё раз'); }
+  fillForm();
+};
+$('del').onclick = async () => {
+  if(!delArmed){ delArmed = true; $('del').textContent = 'Нажмите ещё раз, чтобы удалить'; setTimeout(()=>{ if(delArmed) fillForm(); },3000); return; }
+  delete data[date];
+  try{ await persist(date); toast('Запись удалена'); }catch(e){ toast('Не удалось удалить'); }
+  fillForm();
+};
+
+/* ---------- экран «Отчёт» ---------- */
+function inPeriod(d){
+  if(period==='all') return true;
+  const t = today();
+  if(period==='month') return d.slice(0,7)===t.slice(0,7);
+  const a = new Date(t+'T12:00'); a.setDate(a.getDate()-6);
+  return d>=iso(a) && d<=t;
+}
+function renderReport(){
+  const days = Object.keys(data).filter(inPeriod).sort().reverse();
+  if(!days.length){ $('rbody').innerHTML = '<div class="empty">За этот период записей нет.<br>Добавьте выручку на вкладке «Ввод».</div>'; return; }
+  let c=0, n=0; days.forEach(d=>{ c+=data[d].c; n+=data[d].n; });
+  const total = c+n, pc = total ? Math.round(c/total*100) : 0;
+  $('rbody').innerHTML =
+    `<div class="hero"><small>Общая выручка</small><div>${money(total)}</div></div>
+     <div class="bar"><i style="width:${pc}%;background:var(--cash)"></i><i style="width:${total?100-pc:0}%;background:var(--card)"></i></div>
+     <div class="legend"><div class="l"><small>Наличные, ${pc}%</small><b>${money(c)}</b></div>
+       <div class="r"><small>Безналичные, ${total?100-pc:0}%</small><b>${money(n)}</b></div></div>
+     <div class="stats">
+       <div><small>В среднем за день</small><b>${money(total/days.length)}</b></div>
+       <div><small>Дней с записями</small><b>${days.length}</b></div>
+       <div><small>Лучший день</small><b>${money(Math.max(...days.map(d=>data[d].c+data[d].n)))}</b></div>
+       <div><small>Наличных в день</small><b>${money(c/days.length)}</b></div>
+     </div>
+     <h3>По дням (нажмите, чтобы изменить)</h3>` +
+    days.map(d=>`<div class="row" data-d="${d}"><div>${nice(d)}<small>нал ${money(data[d].c)}, безнал ${money(data[d].n)}</small></div><b>${money(data[d].c+data[d].n)}</b></div>`).join('');
+}
+$('rbody').onclick = e => { const r = e.target.closest('.row'); if(r){ date = r.dataset.d; show('inp'); fillForm(); } };
+document.querySelectorAll('.chips button').forEach(b => b.onclick = () => {
+  period = b.dataset.p;
+  document.querySelectorAll('.chips button').forEach(x=>x.classList.toggle('on', x===b));
+  renderReport();
+});
+
+/* ---------- вкладки ---------- */
+function show(tab){
+  $('inp').hidden = tab!=='inp'; $('rep').hidden = tab!=='rep';
+  $('t1').classList.toggle('on', tab==='inp'); $('t2').classList.toggle('on', tab==='rep');
+  if(tab==='rep') renderReport();
+}
+$('t1').onclick = () => show('inp');
+$('t2').onclick = () => show('rep');
+
+load().then(fillForm);
+</script>
+</body>
+</html>
